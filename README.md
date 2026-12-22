@@ -1,0 +1,111 @@
+# CCR Exposure Engine
+
+Monte Carlo counterparty credit risk exposure for interest rate swaps, written in Python with NumPy. No QuantLib.
+
+The engine prices a 5Y payer swap ($10mm notional) on simulated Hull-White rate paths and reports EE, EPE, PFE, Effective EPE, EAD and CVA. It also covers netting, CSA collateral, single vs dual-curve discounting and a stress test.
+
+A web app (React page plus a Python API) lets you change the inputs and re-run the engine. See [Web app](#web-app).
+
+![Exposure profile](figures/03_exposure_hump.png)
+
+## What it does
+
+| Step | Module | Method |
+|---|---|---|
+| Curve | `ccr/curve.py` | Bootstraps zero rates from deposits (1M to 1Y) and annual par swaps (2Y to 10Y), linear in zero rate |
+| Rates model | `ccr/hullwhite.py` | Hull-White 1F fitted to the curve, exact OU transition (no Euler error), closed-form zero-coupon bonds |
+| Valuation | `ccr/swap.py` | Swap repriced on every path and date from the closed-form bonds. Fixed rate solved to par |
+| Exposure | `ccr/exposure.py` | EE, EPE, PFE (95%, 99%), Effective EE/EPE over 1Y, EAD = 1.4 × Effective EPE, CVA |
+| Collateral | `ccr/collateral.py` | CSA with $100k threshold, $25k MTA, 10-day margin period of risk |
+| Run | `ccr/engine.py` | `run_engine()` and `run_stress()` |
+| Web API | `ccr/web.py`, `api/run.py` | Takes inputs as JSON, runs the engine and stress test, returns results |
+
+All parameters are in `ccr/config.py`. Hull-White `a = 5%` and `σ = 1%` are set by hand, not calibrated to swaptions.
+
+## Results
+
+5,000 paths, 130 time steps, fixed seed.
+
+| Metric | Value |
+|---|---:|
+| Par fixed rate | 3.95% |
+| EPE (1Y) | $64k |
+| Effective EPE | $87k |
+| EAD | $122k |
+| Peak EE | $185k at 2.5Y |
+| Peak PFE 95% / 99% | $697k / $942k |
+| EPE, two swaps unnetted → netted | $176k → $39k |
+| EPE, netted → collateralised | $39k → $31k |
+| CVA (150bp CDS, 60% LGD) | $6.0k |
+
+Stress test:
+
+| Scenario | EAD | Peak EE | CVA |
+|---|---:|---:|---:|
+| Base | $122k | $185k | $6.0k |
+| Curve +50bp | $121k | $185k | $5.7k |
+| Vol +50% | $183k | $267k | $9.6k |
+
+## Figures
+
+| File | Shows |
+|---|---|
+| `00_flow.png` | Engine flow |
+| `01_short_rate_paths.png` | Simulated short rates |
+| `02_mtm_paths.png` | Swap MtM paths |
+| `03_exposure_hump.png` | EE and PFE profiles |
+| `04_exposure_distribution.png` | Exposure distribution at one date |
+| `05_netting.png` | Netted vs unnetted |
+| `06_collateral.png` | Collateralised vs uncollateralised |
+| `07_model_switch.png` | Single vs dual-curve |
+| `08_stress.png` | Stress test |
+
+## Tests
+
+`tests/test_engine.py` (14 tests) checks that the curve reprices its inputs, Hull-White reprices the initial curve, the par swap is worth zero at inception, exposure is never negative, EE ≤ PFE, EPE is no more than Effective EPE or peak PFE, EAD = 1.4 × Effective EPE, and netting and collateral both reduce exposure. `tests/test_web.py` (3 tests) checks the web API's defaults, input limits and other maturities.
+
+## Web app
+
+Inputs: maturity (3 to 10Y), notional, payer or receiver, Hull-White `a` and `σ`, paths (up to 10,000), seed, CSA threshold, MTA, MPoR, CDS spread and LGD. Out-of-range inputs are clamped.
+
+Outputs: the headline metrics, the exposure profile, sample rate and MtM paths, netting and collateral, the stress test and single vs dual-curve EE.
+
+Run locally:
+
+```bash
+pip install -r requirements.txt
+npm install
+python -c "from http.server import ThreadingHTTPServer; import runpy; ThreadingHTTPServer(('127.0.0.1', 8765), runpy.run_path('api/run.py')['handler']).serve_forever()" &
+npm run dev        # opens on localhost:5173, /api is forwarded to :8765
+```
+
+Deploy: import the repo in Vercel. `vercel.json` builds the page with Vite and serves `api/run.py` as a Python function.
+
+## Layout
+
+```
+ccr/          engine package
+api/          Vercel Python function
+src/          React page
+scripts/      run_engine.py (prints results, writes figures/), build_notebook.py
+notebooks/    ccr_walkthrough.ipynb
+tests/        test_engine.py
+figures/      PNG output
+```
+
+## Requirements
+
+Python 3.10+. The engine needs only NumPy (`requirements.txt`). Figures, tests and the notebook also need matplotlib, pytest and, optionally, plotly (`requirements-dev.txt`). The web page needs Node 18+.
+
+```bash
+pip install -r requirements-dev.txt
+python scripts/run_engine.py
+python -m pytest
+```
+
+## Limitations
+
+- One swap plus one offsetting swap. No portfolio input.
+- Hull-White parameters are not calibrated.
+- CVA assumes exposure and default are independent (no wrong-way risk).
+- The dual-curve case uses a flat 15bp basis, not a separate OIS curve.

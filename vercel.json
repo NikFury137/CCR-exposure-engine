@@ -1,0 +1,7 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/run.py": { "includeFiles": "ccr/**", "maxDuration": 60 }
+  }
+}
