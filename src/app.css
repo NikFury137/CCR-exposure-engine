@@ -55,3 +55,10 @@ body { margin: 0; background: var(--paper); }
 @media (min-width: 760px) and (max-width: 999px) { .cols.comp { grid-template-rows: auto; } }
 @media (min-width: 1180px) { .panel-foot { position: sticky; bottom: 0; } }
 @media (prefers-reduced-motion: reduce) { .status .bar { width: 100%; } }
+
+/* Too narrow for the number columns and a readable chart: keep the chart. The band above still shows the figures. */
+.ledger { container: ledger / inline-size; }
+@container ledger (max-width: 539px) {
+  .axis, .rows { --nc: 0px; }
+  .axis .cols3, .row .nums { display: none; }
+}
