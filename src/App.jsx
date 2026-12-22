@@ -1,105 +1,153 @@
-import React, { useEffect, useState } from "react";
-import Inputs, { DEFAULTS } from "./Inputs.jsx";
+import React, { useEffect, useRef, useState } from "react";
+import Setup from "./Setup.jsx";
 import Results from "./Results.jsx";
-import Charts from "./Charts.jsx";
-import PortfolioInputs, { DEFAULT_SETS, DEFAULT_TRADES } from "./PortfolioInputs.jsx";
-import PortfolioResults from "./PortfolioResults.jsx";
-import CalibrationCard, { DEFAULT_QUOTES } from "./CalibrationCard.jsx";
+import { DEFAULT_STATE, fromHash, requestBody, toHash } from "./state.js";
+import { haptic, hapticsOn, setHaptics } from "./haptics.js";
+import { Choice, Switch } from "./ui.jsx";
+
+const PHONE = "(max-width: 899px)";
+const start = () => fromHash(window.location.hash) || DEFAULT_STATE;
+
+async function callEngine(body, signal) {
+  const res = await fetch("/api/run", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body, signal,
+  });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`); }
+  if (!res.ok) throw new Error([data.error || `HTTP ${res.status}`, data.detail].filter(Boolean).join("\n"));
+  return data;
+}
 
 export default function App() {
-  const [params, setParams] = useState(DEFAULTS);
-  const [result, setResult] = useState(null);
+  const [s, setS] = useState(start);
+  const [runs, setRuns] = useState({}); // latest run of each mode: { body, result, previous }
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState("single");
-  const [trades, setTrades] = useState(DEFAULT_TRADES);
-  const [sets, setSets] = useState(DEFAULT_SETS);
-  const [calibrate, setCalibrate] = useState(false);
-  const [quotes, setQuotes] = useState(DEFAULT_QUOTES);
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  const [note, setNote] = useState("");
+  const [buzz, setBuzz] = useState(hapticsOn);
+  const sheet = useRef(null);
+  const pending = useRef(null);
+  const latest = useRef(s);
+  latest.current = s;
 
-  const run = async (p = params, over = {}) => {
-    const m = over.mode ?? mode;
-    const cal = over.calibrate ?? calibrate;
+  const set = (patch) => setS((old) => ({ ...old, ...patch }));
+  const run = async (state = latest.current, { quiet = false } = {}) => {
+    pending.current?.abort();
+    const ctl = new AbortController();
+    pending.current = ctl;
+    const body = JSON.stringify(requestBody(state));
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...p, calibrate: cal, swaptions: over.quotes ?? quotes,
-          ...(m === "portfolio" ? { trades: over.trades ?? trades, netting_sets: over.sets ?? sets } : {}),
-        }),
+      const result = await callEngine(body, ctl.signal);
+      if (pending.current !== ctl) return;
+      setRuns((old) => {
+        const before = old[state.mode]?.result;
+        return { ...old, [state.mode]: { body, result, previous: (before?.total || before?.single)?.ead } };
       });
-      const text = await res.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error(`the server returned an error page (HTTP ${res.status}): ${text.slice(0, 120)}`);
-      }
-      if (!res.ok) throw new Error(data.detail ? `${data.error}\n${data.detail}` : data.error || `HTTP ${res.status}`);
-      setResult(data);
-      setParams(data.params); // show the values the server actually used
+      if (!quiet) haptic("done");
     } catch (e) {
-      setError(`Run failed: ${e.message}`);
+      if (pending.current !== ctl) return;
+      setError(e.message);
+      if (!quiet) haptic("error");
     } finally {
-      setLoading(false);
+      if (pending.current === ctl) setLoading(false);
     }
   };
 
-  useEffect(() => { run(DEFAULTS); }, []);
+  useEffect(() => { run(start(), { quiet: true }); }, []);
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  useEffect(() => {
+    if (!note) return undefined;
+    const t = setTimeout(() => setNote(""), 4000);
+    return () => clearTimeout(t);
+  }, [note]);
+
+  const current = runs[s.mode];
+  const changed = !!current && current.body !== JSON.stringify(requestBody(s));
+  const load = (next) => { setS(next); sheet.current?.close(); run(next); window.scrollTo(0, 0); };
+  const runNow = () => {
+    haptic("select");
+    document.activeElement?.blur?.(); // save a value that is still being typed
+    setTimeout(() => { sheet.current?.close(); window.scrollTo(0, 0); run(); }, 0);
+  };
+  const share = async () => {
+    const url = window.location.href.split("#")[0] + toHash(s);
+    try {
+      if (phone && navigator.share) { await navigator.share({ title: "CCR exposure", url }); return; }
+      await navigator.clipboard.writeText(url);
+      setNote("Link copied. It opens with these inputs.");
+    } catch (e) {
+      if (e.name === "AbortError") return; // closed the share menu
+      window.history.replaceState(null, "", toHash(s));
+      setNote("The link is in your address bar.");
+    }
+  };
+
+  const setup = <Setup s={s} set={set} onExample={load} loading={loading} />;
+  const runLabel = loading ? "Running" : changed ? "Run with changes" : "Run again";
 
   return (
     <div className="page">
       <header>
-        <h1>CCR Exposure Engine</h1>
-        <p>
-          Monte Carlo counterparty exposure for interest rate swaps under Hull-White 1F.
-          Change the inputs and press Run.
-        </p>
-        <div className="tabs">
-          {[["single", "One swap"], ["portfolio", "Portfolio"]].map(([k, label]) => (
-            <button key={k} type="button" disabled={loading} className={mode === k ? "tab on" : "tab"}
-                    onClick={() => { setMode(k); setResult(null); run(params, { mode: k }); }}>{label}</button>
-          ))}
-        </div>
+        <p className="name">CCR Exposure Engine</p>
+        <Choice label="What to measure" value={s.mode} options={[["single", "One swap"], ["portfolio", "Portfolio"]]}
+                onChange={(mode) => {
+                  const next = { ...s, mode };
+                  setS(next);
+                  setError("");
+                  if (!runs[mode]) run(next);
+                }} />
+        <button type="button" className="quiet" onClick={share}>Share</button>
       </header>
+
       <div className="layout">
-        <aside>
-          <Inputs params={params} setParams={setParams} loading={loading} mode={mode}
-                  calibrate={calibrate} setCalibrate={setCalibrate} quotes={quotes} setQuotes={setQuotes}
-                  onRun={() => run()}
-                  onReset={() => {
-                    setParams(DEFAULTS); setCalibrate(false); setTrades(DEFAULT_TRADES);
-                    setSets(DEFAULT_SETS); setQuotes(DEFAULT_QUOTES);
-                    run(DEFAULTS, { calibrate: false, quotes: DEFAULT_QUOTES,
-                                     trades: DEFAULT_TRADES, sets: DEFAULT_SETS });
-                  }} />
-        </aside>
-        <main>
-          {error && <div className="error">{error}</div>}
-          {!result && !error && <div className="card">Running the engine…</div>}
-          {mode === "portfolio" && (
-            <PortfolioInputs trades={trades} sets={sets} setTrades={setTrades} setSets={setSets} />
+        {!phone && (
+          <aside aria-label="Inputs">
+            {setup}
+            <div className="run"><button type="button" className="primary" onClick={runNow} disabled={loading}>{runLabel}</button>
+              <button type="button" className="quiet" disabled={loading} onClick={() => load({ ...DEFAULT_STATE, mode: s.mode })}>Reset</button></div>
+          </aside>
+        )}
+        <main aria-busy={loading}>
+          {error && (
+            <div className="error" role="alert"><p><b>The run did not finish.</b> Your inputs are still here.</p>
+              <button type="button" className="quiet" onClick={() => run()}>Try again</button>
+              <details><summary>Technical details</summary><pre>{error}</pre></details></div>
           )}
-          {result && (
-            <div className={loading ? "stale" : ""}>
-              <CalibrationCard cal={result.calibration} />
-              {result.trades ? <PortfolioResults r={result} /> : (
-                <>
-                  <Results r={result} />
-                  <Charts r={result} />
-                </>
-              )}
-            </div>
-          )}
+          {changed && !loading && <p className="changed" role="status">You changed the inputs. These results are from the run before.</p>}
+          {!current && !error && <p className="waiting" role="status">Simulating rates and pricing the trades…</p>}
+          {current && <div className={loading || changed ? "stale" : ""}><Results key={s.mode} r={current.result} previous={current.previous} /></div>}
+          <footer>
+            <p>Teaching model, not for live risk decisions. Swaption quotes are illustrative, and default is assumed unrelated to rates.</p>
+            {phone && <Switch label="Vibration, where the phone supports it" checked={buzz} onChange={(v) => { setHaptics(v); setBuzz(v); }} />}
+          </footer>
         </main>
       </div>
-      <footer>
-        Hull-White parameters are set by hand unless you tick the calibration box, and the swaption
-        quotes are illustrative. CVA assumes no wrong-way risk.
-      </footer>
+
+      {phone && (
+        <>
+          <div className="dock">
+            <button type="button" className="secondary" onClick={() => { haptic("select"); sheet.current.showModal(); }}>Edit inputs</button>
+            <button type="button" className="primary" onClick={runNow} disabled={loading}>{runLabel}</button>
+          </div>
+          <dialog ref={sheet} aria-label="Inputs">
+            <div className="sheet-head"><h2>Inputs</h2>
+              <button type="button" className="quiet" onClick={() => sheet.current.close()}>Close</button></div>
+            <div className="sheet-body">{setup}
+              <button type="button" className="quiet" disabled={loading} onClick={() => load({ ...DEFAULT_STATE, mode: s.mode })}>Reset everything</button></div>
+            <div className="sheet-foot"><button type="button" className="primary" onClick={runNow} disabled={loading}>{runLabel}</button></div>
+          </dialog>
+        </>
+      )}
+      <p className={note ? "toast on" : "toast"} role="status">{note}</p>
     </div>
   );
 }

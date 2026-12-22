@@ -93,7 +93,11 @@ The page has two tabs, One swap and Portfolio. Either can calibrate to swaption 
 
 Inputs: maturity (3 to 10Y), notional, payer or receiver, Hull-White `a` and `σ`, paths (up to 10,000), seed, CSA threshold, MTA, MPoR, CDS spread and LGD. Out-of-range inputs are clamped.
 
-Outputs: the headline metrics, the exposure profile, sample rate and MtM paths, netting and collateral, the stress test and single vs dual-curve EE.
+Outputs: the headline metrics with plain explanations, the exposure profile, sample rate and MtM paths, netting and collateral, the stress test and single vs dual-curve EE. Each chart can be read by dragging or with the arrow keys, shown as a table, or saved as CSV.
+
+The page works on phones and in dark mode. Amounts can be typed as `10m` or `250k`. Share makes a link that holds the inputs after the `#`, so they are not sent to the server in the page address. Vibration (via `web-haptics`) can be turned off at the bottom of the page on a phone.
+
+`npm test` runs the front-end logic tests.
 
 Run locally:
 
@@ -111,7 +115,7 @@ Deploy: import the repo in Vercel. `vercel.json` builds the page with Vite and s
 ```
 ccr/          engine package
 api/          Vercel Python function
-src/          React page
+src/          React page (state.js holds limits, examples and links; Chart.jsx is the chart)
 scripts/      run_engine.py (prints results, writes figures/), build_notebook.py
 notebooks/    ccr_walkthrough.ipynb
 tests/        engine, web API, calibration and portfolio tests
