@@ -12,6 +12,7 @@ from .config import (
     CVAConfig,
     EngineConfig,
     HWConfig,
+    MarketConfig,
     SimConfig,
     StressConfig,
     SwapConfig,
@@ -20,7 +21,9 @@ from .calibration import calibrate_hw
 from .config import DEFAULT_SWAPTIONS, SwaptionQuote
 from .curve import bootstrap_curve
 from .engine import run_engine, run_stress
+from .exposure import compute_exposure
 from .portfolio import NettingSet, Trade, run_portfolio
+from .swap import par_rate
 
 STEPS_PER_YEAR = 26  # keeps every semi-annual payment date on a grid node
 
@@ -37,7 +40,41 @@ LIMITS: dict[str, tuple[float, float, float]] = {
     "mpor_days": (10, 1, 40),
     "cds_spread": (0.015, 0.0, 0.10),
     "lgd": (0.60, 0.05, 1.0),
+    "vol_change": (0.0, -0.9, 3.0),      # relative change in Hull-White sigma
+    "rate_shift": (0.0, -0.03, 0.03),    # parallel shift of the zero curve
 }
+FIXED_RATE_LIMITS = (-0.02, 0.20)
+
+
+def _parse_rate(rate: Any) -> float | None:
+    """A contractual fixed rate, or None to solve it to par."""
+    if rate in (None, ""):
+        return None
+    try:
+        val = float(rate)
+    except (TypeError, ValueError):
+        return None
+    return min(max(val, FIXED_RATE_LIMITS[0]), FIXED_RATE_LIMITS[1]) if np.isfinite(val) else None
+
+
+def shifted_market(shift: float) -> MarketConfig:
+    """Quotes whose bootstrapped curve is the base curve moved in parallel by ``shift``.
+
+    The engine always starts from quotes, so a shifted curve is passed in as the
+    deposit and par swap rates it implies. Bootstrapping them gives the curve back.
+    """
+    base = MarketConfig()
+    if shift == 0:
+        return base
+    curve = bootstrap_curve(base).bumped(shift)
+    dep = np.array(base.deposit_tenors)
+    deposits = (1.0 / curve.discount(dep) - 1.0) / dep
+    swaps = []
+    for tenor in base.swap_tenors:
+        years = np.arange(1, int(tenor) + 1, dtype=float)
+        df = curve.discount(years)
+        swaps.append(float((1.0 - df[-1]) / df.sum()))
+    return replace(base, deposit_rates=tuple(float(d) for d in deposits), swap_rates=tuple(swaps))
 
 
 def parse_params(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -55,6 +92,7 @@ def parse_params(raw: dict[str, Any] | None) -> dict[str, Any]:
     for name in ("maturity", "n_paths", "seed", "mpor_days"):
         out[name] = int(round(out[name]))
     out["pay_fixed"] = bool(raw.get("pay_fixed", True))
+    out["fixed_rate"] = _parse_rate(raw.get("fixed_rate"))
     return out
 
 
@@ -62,9 +100,10 @@ def build_config(p: dict[str, Any]) -> EngineConfig:
     base = EngineConfig()
     return replace(
         base,
+        market=shifted_market(p["rate_shift"]),
         swap=replace(SwapConfig(), notional=p["notional"], maturity=float(p["maturity"]),
-                     pay_fixed=p["pay_fixed"]),
-        hw=replace(HWConfig(), a=p["a"], sigma=p["sigma"]),
+                     pay_fixed=p["pay_fixed"], fixed_rate=p["fixed_rate"]),
+        hw=replace(HWConfig(), a=p["a"], sigma=p["sigma"] * (1.0 + p["vol_change"])),
         sim=replace(SimConfig(), n_paths=p["n_paths"], seed=p["seed"],
                     n_steps=STEPS_PER_YEAR * p["maturity"]),
         collateral=replace(CollateralConfig(), threshold=p["threshold"], mta=p["mta"],
@@ -148,15 +187,10 @@ def parse_portfolio(raw: dict[str, Any]) -> tuple[list[Trade], list[NettingSet]]
         ns = str(t.get("netting_set") or sets[0].id)
         if ns not in set_ids:
             ns = sets[0].id
-        rate = t.get("fixed_rate")
-        try:
-            rate = None if rate in (None, "") else min(max(float(rate), -0.02), 0.20)
-        except (TypeError, ValueError):
-            rate = None
         trades.append(Trade(
             id=tid, notional=_num(t, "notional", 10_000_000, 1_000_000, 1_000_000_000),
             start=start, end=end, pay_fixed=bool(t.get("pay_fixed", True)),
-            netting_set=ns, fixed_rate=rate,
+            netting_set=ns, fixed_rate=_parse_rate(t.get("fixed_rate")),
         ))
     return trades, sets
 
@@ -175,11 +209,13 @@ def run_portfolio_scenario(raw: dict[str, Any]) -> dict[str, Any]:
         out["params"] = {**p, "a": a, "sigma": sigma}
     res = run_portfolio(
         trades, sets,
-        hw_cfg=HWConfig(a=a, sigma=sigma),
+        hw_cfg=HWConfig(a=a, sigma=sigma * (1.0 + p["vol_change"])),
         sim=SimConfig(n_paths=p["n_paths"], seed=p["seed"]),
         cva_cfg=CVAConfig(cds_spread=p["cds_spread"], lgd=p["lgd"]),
+        base=replace(EngineConfig(), market=shifted_market(p["rate_shift"])),
     )
     out.update({
+        "coupons_per_year": SwapConfig().float_freq,
         "times": _r(res.times, 4),
         "cva": round(res.cva_value, 2),
         "cva_uncollateralised": round(res.cva_uncollateralised, 2),
@@ -188,7 +224,8 @@ def run_portfolio_scenario(raw: dict[str, Any]) -> dict[str, Any]:
         "total_gross": _profile(res.total_gross),
         "netting_sets": {
             sid: {"collateralised": next(s.csa is not None for s in sets if s.id == sid),
-                  "profile": _profile(prof), "gross": _profile(res.set_gross_profile[sid])}
+                  "profile": _profile(prof), "gross": _profile(res.set_gross_profile[sid]),
+                  "netted": _profile(compute_exposure(res.set_value[sid], res.times))}
             for sid, prof in res.set_profile.items()
         },
         "trades": [
@@ -245,7 +282,9 @@ def run_scenario(raw: dict[str, Any] | None = None, n_sample_paths: int = 25) ->
     out = {
         "params": p,
         "times": _r(res.times, 4),
-        "par_rate": round(res.swap.fixed_rate, 6),
+        "coupons_per_year": cfg.swap.float_freq,
+        "fixed_rate": round(res.swap.fixed_rate, 6),
+        "par_rate": round(par_rate(res.swap, res.curve), 6),
         "cva": round(res.cva_value, 2),
         "single": _profile(res.exposure_single),
         "dual": _profile(res.exposure_dual),

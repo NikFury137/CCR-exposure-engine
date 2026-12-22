@@ -89,13 +89,23 @@ Trades net inside a set and never across sets. Each trade's contribution adds up
 
 ## Web app
 
-The page has two tabs, One swap and Portfolio. Either can calibrate to swaption vols, which you can edit. A portfolio holds up to 20 trades and 5 netting sets.
+The page is laid out like a ledger: time runs down it, and every ruled row is a coupon date. It has four views.
 
-Inputs: maturity (3 to 10Y), notional, payer or receiver, Hull-White `a` and `σ`, paths (up to 10,000), seed, CSA threshold, MTA, MPoR, CDS spread and LGD. Out-of-range inputs are clamped.
+| View | Shows |
+|---|---|
+| One swap | EAD, how it is reached, what moves it, the profile by coupon, netting with a second swap, sample paths |
+| Portfolio | Up to 20 trades in 5 netting sets: what netting and collateral save, and what each trade adds |
+| Compare | Two runs back to back: the base case, both stresses, and up to 8 runs saved on the device |
+| Limit | Where PFE 95% passes a credit limit you set, including between coupons |
 
-Outputs: the headline metrics with plain explanations, the exposure profile, sample rate and MtM paths, netting and collateral, the stress test and single vs dual-curve EE. Each chart can be read by dragging or with the arrow keys, shown as a table, or saved as CSV.
+Inputs: the swap (side, notional, 3 to 10Y, fixed rate or par), a change in volatility, a parallel shift in rates, CDS spread, LGD, CSA terms, Hull-White `a` and `σ` or swaption quotes to fit, paths (up to 10,000) and seed. The page refuses values outside the engine's range and says what the range is.
 
-The page works on phones and in dark mode. Amounts can be typed as `10m` or `250k`. Share makes a link that holds the inputs after the `#`, so they are not sent to the server in the page address. Vibration (via `web-haptics`) can be turned off at the bottom of the page on a phone.
+Two things to know when reading the figures:
+
+- With the fixed rate left empty, the swap is re-solved to par when rates move, as in the stress test. Enter a fixed rate to hold it: a 3.95% payer has an EAD of $351k after +50bp, against $121k when reset.
+- A row shows the last simulated date before the coupon, about two weeks earlier. The step at the rule is the value just after payment.
+
+It works on phones, by keyboard and in dark mode. Share makes a link that holds the inputs after the `#`, so they are not sent to the server in the page address. Vibration can be turned off under Inputs, and every vibration also has a visible cue.
 
 `npm test` runs the front-end logic tests.
 
@@ -115,7 +125,7 @@ Deploy: import the repo in Vercel. `vercel.json` builds the page with Vite and s
 ```
 ccr/          engine package
 api/          Vercel Python function
-src/          React page (state.js holds limits, examples and links; Chart.jsx is the chart)
+src/          React page (views.jsx the four views, Ledger.jsx the profile, state.js and profile.js the logic)
 scripts/      run_engine.py (prints results, writes figures/), build_notebook.py
 notebooks/    ccr_walkthrough.ipynb
 tests/        engine, web API, calibration and portfolio tests
