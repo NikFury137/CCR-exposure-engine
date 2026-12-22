@@ -3,11 +3,18 @@
 import json
 import os
 import sys
+import traceback
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ccr.web import run_scenario  # noqa: E402
+# Import lazily-guarded so a missing package shows up as a JSON error, not a crash page.
+try:
+    from ccr.web import run_scenario
+    IMPORT_ERROR = None
+except Exception:  # pragma: no cover - only hit on a broken deploy
+    run_scenario = None
+    IMPORT_ERROR = traceback.format_exc(limit=3)
 
 MAX_BODY = 10_000
 
@@ -21,6 +28,15 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _run(self, raw: dict) -> None:
+        if IMPORT_ERROR:
+            self._send(500, {"error": "engine failed to load", "detail": IMPORT_ERROR})
+            return
+        try:
+            self._send(200, run_scenario(raw))
+        except Exception as exc:  # report, don't crash the function
+            self._send(500, {"error": str(exc), "detail": traceback.format_exc(limit=3)})
+
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
@@ -33,10 +49,7 @@ class handler(BaseHTTPRequestHandler):
         except ValueError:
             self._send(400, {"error": "body must be a JSON object"})
             return
-        try:
-            self._send(200, run_scenario(raw))
-        except Exception as exc:  # report, don't crash the function
-            self._send(500, {"error": str(exc)})
+        self._run(raw)
 
     def do_GET(self) -> None:
-        self._send(200, run_scenario({}))
+        self._run({})

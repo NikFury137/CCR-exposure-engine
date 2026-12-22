@@ -2,6 +2,10 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/run.py": { "includeFiles": "ccr/**", "maxDuration": 60 }
+    "api/run.py": {
+      "includeFiles": "ccr/**",
+      "maxDuration": 60,
+      "excludeFiles": "{tests/**,figures/**,notebooks/**,scripts/**,src/**,node_modules/**,dist/**}"
+    }
   }
 }

@@ -18,8 +18,14 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(p),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(`the server returned an error page (HTTP ${res.status}): ${text.slice(0, 120)}`);
+      }
+      if (!res.ok) throw new Error(data.detail ? `${data.error}\n${data.detail}` : data.error || `HTTP ${res.status}`);
       setResult(data);
       setParams(data.params); // show the values the server actually used
     } catch (e) {
