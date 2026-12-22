@@ -184,7 +184,8 @@ export default function App() {
   else if (failed) st = { kind: "failed", title: "The run failed.", text: `${failure.reason} Your inputs are kept.${old}`, acts: [["btn primary", "Try again", () => run(s)], ...(dirty ? [["link", "Undo changes", undo]] : [])] };
   else if (bad.length) st = { kind: "invalid", title: bad.length === 1 ? "One input is out of range." : `${bad.length} inputs are out of range.`, text: `Fix ${bad.length === 1 ? "it" : "them"} to run again.${old}`, acts: [["btn primary", "Show me", showBad], ...(last ? [["link", "Undo changes", undo]] : [])] };
   else if (dirty) st = { kind: "changed", title: "Inputs changed, not run yet.", text: `${mode === "single" ? `${runName(s)}.` : ""}${old}`, acts: [["btn primary", "Run", runNow], ["link", "Undo changes", undo]] };
-  else if (!last && !job) st = { kind: "changed", title: "Not run yet.", text: "", acts: [["btn primary", "Run", runNow]] };
+  else if (!last && job) st = { kind: "running", title: "Next in line.", text: "This view runs as soon as the current run finishes." };
+  else if (!last) st = { kind: "changed", title: "Not run yet.", text: "", acts: [["btn primary", "Run", runNow]] };
   else if (finished === mode) st = { kind: "finished", title: "Run finished.", text: mode === "single" ? `${runName(last.inputs)}.` : "", acts: [...(mode === "single" ? [["btn primary", "Compare", saveAndCompare]] : []), ["link", "Dismiss", () => setFinished("")]] };
   if (s.view === "compare") {
     st = asking ? { kind: "running", title: "Running the standard cases.", text: "Base case, volatility up 50% and rates up 50bp." }
