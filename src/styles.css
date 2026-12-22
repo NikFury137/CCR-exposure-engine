@@ -34,6 +34,20 @@ th:first-child, td:first-child { text-align: left; }
 .stale { opacity: 0.5; transition: opacity 0.2s; }
 footer { margin-top: 12px; font-size: 12px; color: #777; }
 @media (max-width: 900px) {
-  .layout, .grid2 { grid-template-columns: 1fr; }
+  .layout, .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .card { overflow-x: auto; }
+  table.edit.wide { min-width: 640px; }
   aside { position: static; }
 }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tab { flex: none; padding: 6px 16px; background: #e2e4e8; color: #1a1a1a; }
+.tab.on { background: #1f4e79; color: #fff; }
+.row.check { justify-content: flex-start; }
+.row.check input { width: auto; }
+.scroll { overflow-x: auto; }
+table.edit th, table.edit td { padding: 3px 4px; }
+table.edit input, table.edit select { width: 100%; min-width: 70px; padding: 3px 4px; border: 1px solid #ccc; border-radius: 4px; font: inherit; }
+table.edit input[type="checkbox"] { width: auto; min-width: 0; }
+table.quotes input { min-width: 0; }
+button.small { flex: none; padding: 4px 10px; font-size: 13px; margin-top: 6px; }
+button.x { flex: none; padding: 0 8px; background: #e2e4e8; color: #8a1c1c; }

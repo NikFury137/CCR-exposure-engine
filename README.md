@@ -17,10 +17,12 @@ A web app (React page plus a Python API) lets you change the inputs and re-run t
 | Valuation | `ccr/swap.py` | Swap repriced on every path and date from the closed-form bonds. Fixed rate solved to par |
 | Exposure | `ccr/exposure.py` | EE, EPE, PFE (95%, 99%), Effective EE/EPE over 1Y, EAD = 1.4 × Effective EPE, CVA |
 | Collateral | `ccr/collateral.py` | CSA with $100k threshold, $25k MTA, 10-day margin period of risk |
+| Calibration | `ccr/calibration.py` | Fits Hull-White `a` and `σ` to at-the-money swaption normal vols (Jamshidian closed form, NumPy-only search) |
+| Portfolio | `ccr/portfolio.py` | Up to 10Y swaps in several netting sets, each with its own CSA or none, plus each trade's share of the exposure |
 | Run | `ccr/engine.py` | `run_engine()` and `run_stress()` |
 | Web API | `ccr/web.py`, `api/run.py` | Takes inputs as JSON, runs the engine and stress test, returns results |
 
-All parameters are in `ccr/config.py`. Hull-White `a = 5%` and `σ = 1%` are set by hand, not calibrated to swaptions.
+All parameters are in `ccr/config.py`. Hull-White `a = 5%` and `σ = 1%` are the hand-set defaults, used for the results below. Calibration is optional.
 
 ## Results
 
@@ -46,6 +48,27 @@ Stress test:
 | Curve +50bp | $121k | $185k | $5.7k |
 | Vol +50% | $183k | $267k | $9.6k |
 
+## Calibration
+
+`calibrate_hw(curve, quotes)` fits `a` and `σ` to swaption vols. The six quotes in `ccr/config.py` are illustrative, not market data. On them the fit gives `a = 3.13%`, `σ = 0.808%`, with an RMSE of 2.9bp. Two constant parameters cannot match a whole vol surface, so the miss on each quote is reported.
+
+## Portfolio
+
+```python
+from ccr.config import CollateralConfig
+from ccr.portfolio import NettingSet, Trade, run_portfolio
+
+res = run_portfolio(
+    [Trade("T1", 10e6, 0, 5, True, "NS1"),    # id, notional, start, end, pay fixed, netting set
+     Trade("T2", 10e6, 0, 3, False, "NS1"),
+     Trade("T3", 5e6, 1, 8, True, "NS2")],
+    [NettingSet("NS1", CollateralConfig()), NettingSet("NS2")],
+)
+print(res.total_profile.ead, res.cva_value)
+```
+
+Trades net inside a set and never across sets. Each trade's contribution adds up to its set's EE before collateral.
+
 ## Figures
 
 | File | Shows |
@@ -62,9 +85,11 @@ Stress test:
 
 ## Tests
 
-`tests/test_engine.py` (14 tests) checks that the curve reprices its inputs, Hull-White reprices the initial curve, the par swap is worth zero at inception, exposure is never negative, EE ≤ PFE, EPE is no more than Effective EPE or peak PFE, EAD = 1.4 × Effective EPE, and netting and collateral both reduce exposure. `tests/test_web.py` (3 tests) checks the web API's defaults, input limits and other maturities.
+`tests/test_engine.py` (14 tests) checks that the curve reprices its inputs, Hull-White reprices the initial curve, the par swap is worth zero at inception, exposure is never negative, EE ≤ PFE, EPE is no more than Effective EPE or peak PFE, EAD = 1.4 × Effective EPE, and netting and collateral both reduce exposure. `tests/test_web.py` (3 tests) checks the web API's defaults, input limits and other maturities. `tests/test_calibration.py` checks the swaption formula against direct integration and that calibration recovers known parameters. `tests/test_portfolio.py` checks that one trade reproduces the base engine, that netting and CSAs act only within their set, and that contributions add up.
 
 ## Web app
+
+The page has two tabs, One swap and Portfolio. Either can calibrate to swaption vols, which you can edit. A portfolio holds up to 20 trades and 5 netting sets.
 
 Inputs: maturity (3 to 10Y), notional, payer or receiver, Hull-White `a` and `σ`, paths (up to 10,000), seed, CSA threshold, MTA, MPoR, CDS spread and LGD. Out-of-range inputs are clamped.
 
@@ -89,7 +114,7 @@ api/          Vercel Python function
 src/          React page
 scripts/      run_engine.py (prints results, writes figures/), build_notebook.py
 notebooks/    ccr_walkthrough.ipynb
-tests/        test_engine.py
+tests/        engine, web API, calibration and portfolio tests
 figures/      PNG output
 ```
 
@@ -105,7 +130,8 @@ python -m pytest
 
 ## Limitations
 
-- One swap plus one offsetting swap. No portfolio input.
-- Hull-White parameters are not calibrated.
+- Portfolios hold vanilla swaps only, with whole-year start and end dates, facing one counterparty.
+- Calibration uses illustrative at-the-money quotes and constant `a` and `σ`.
+- The stress test and dual-curve case cover the single swap, not portfolios.
 - CVA assumes exposure and default are independent (no wrong-way risk).
 - The dual-curve case uses a flat 15bp basis, not a separate OIS curve.

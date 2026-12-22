@@ -1,4 +1,5 @@
 import React from "react";
+import { QuoteEditor } from "./CalibrationCard.jsx";
 
 // key, label, step, scale shown to user (value sent = shown / scale)
 const FIELDS = [
@@ -33,14 +34,14 @@ export const DEFAULTS = {
 
 const fmt = (v, scale) => +(v * scale).toFixed(6);
 
-export default function Inputs({ params, setParams, onRun, onReset, loading }) {
+export default function Inputs({ params, setParams, onRun, onReset, loading, mode, calibrate, setCalibrate, quotes, setQuotes }) {
   const set = (k, scale) => (e) => {
     const n = parseFloat(e.target.value);
     setParams({ ...params, [k]: Number.isFinite(n) ? n / scale : params[k] });
   };
   return (
     <form className="inputs" onSubmit={(e) => { e.preventDefault(); onRun(); }}>
-      <fieldset>
+      {mode === "single" && <fieldset>
         <legend>Direction</legend>
         <label className="row">
           <select value={params.pay_fixed ? "pay" : "rec"}
@@ -49,16 +50,24 @@ export default function Inputs({ params, setParams, onRun, onReset, loading }) {
             <option value="rec">Receive fixed (receiver swap)</option>
           </select>
         </label>
-      </fieldset>
-      {FIELDS.map(([group, fields]) => (
+      </fieldset>}
+      {FIELDS.filter(([g]) => mode === "single" || !["Trade", "CSA"].includes(g)).map(([group, fields]) => (
         <fieldset key={group}>
           <legend>{group}</legend>
+          {group === "Hull-White" && (
+            <label className="row check">
+              <input type="checkbox" checked={calibrate} onChange={(e) => setCalibrate(e.target.checked)} />
+              <span>Calibrate to swaption vols</span>
+            </label>
+          )}
           {fields.map(([k, label, step, scale]) => (
             <label key={k} className="row">
               <span>{label}</span>
-              <input type="number" step={step} value={fmt(params[k], scale)} onChange={set(k, scale)} />
+              <input type="number" step={step} value={fmt(params[k], scale)} onChange={set(k, scale)}
+                     disabled={calibrate && (k === "a" || k === "sigma")} />
             </label>
           ))}
+          {group === "Hull-White" && calibrate && <QuoteEditor quotes={quotes} setQuotes={setQuotes} />}
         </fieldset>
       ))}
       <div className="buttons">
