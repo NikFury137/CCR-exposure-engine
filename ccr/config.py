@@ -33,6 +33,31 @@ class MarketConfig:
 
 
 @dataclass(frozen=True)
+class SwaptionQuote:
+    """One at-the-money European swaption quote.
+
+    expiry : years until the option expires
+    tenor  : whole years of the underlying swap (annual fixed payments)
+    vol_bp : normal (Bachelier) implied vol in basis points per year
+    """
+
+    expiry: float
+    tenor: float
+    vol_bp: float
+
+
+# Illustrative ATM normal vols, not live market data. Replace with desk quotes.
+DEFAULT_SWAPTIONS: tuple[SwaptionQuote, ...] = (
+    SwaptionQuote(1, 2, 78.0),
+    SwaptionQuote(1, 5, 80.0),
+    SwaptionQuote(2, 5, 79.0),
+    SwaptionQuote(3, 5, 76.0),
+    SwaptionQuote(5, 2, 72.0),
+    SwaptionQuote(5, 5, 70.0),
+)
+
+
+@dataclass(frozen=True)
 class SwapConfig:
     """The core traded instrument: a single vanilla interest rate swap."""
 
@@ -68,8 +93,8 @@ class HWConfig:
     a     : mean-reversion speed (per year)
     sigma : short-rate volatility (absolute, per sqrt(year))
 
-    These are ILLUSTRATIVE, not calibrated to swaption vols. sigma = 1.00% with
-    a = 5% gives a plausible spread of rate scenarios over a 5Y horizon without
+    These defaults are ILLUSTRATIVE. Use ``ccr.calibration.calibrate_hw`` to fit
+    them to swaption vols. sigma = 1.00% with a = 5% gives a plausible spread of rate scenarios over a 5Y horizon without
     pretending to be a production calibration. See the README model-risk notes.
     """
 

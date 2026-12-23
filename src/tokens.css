@@ -1,0 +1,56 @@
+/* CCR Exposure Engine: design tokens. Light is the default; put data-theme="dark" on the app root for dark. */
+:root, [data-theme="light"] {
+  /* Paper and ink */
+  --paper: #F0F5F1;        /* page ground, pale ledger green */
+  --paper-raised: #F9FBF9; /* inputs panel, form fields */
+  --row-selected: #D3E2D7; /* selected coupon row */
+  --ink: #13201A;          /* text, strong rules, exposure-at-default bars */
+  --ink-muted: #42514A;    /* technical terms, captions */
+  --rule: #A9BDB0;         /* hairline rules, never the only sign of a control */
+  --rule-strong: #13201A;  /* section rules, double totals */
+  --field-edge: #5F7167;   /* input and button outlines, 3:1 or better */
+  /* Meaning. Do not swap these. */
+  --average: #00575B;      /* teal: average exposure (EE, EPE) */
+  --bad: #96330F;          /* rust: the bad case (PFE), rises, errors */
+  --bad-hatch: rgba(150, 51, 15, .45);
+  /* Readout band */
+  --band: #13201A; --band-ink: #F0F5F1; --band-muted: #B9C8BF; --band-average: #7CD0CF; --band-bad: #FFAB8A;
+  --focus: #00575B;
+  --scrim: rgba(19, 32, 26, .5);
+}
+[data-theme="dark"] {
+  --paper: #101713; --paper-raised: #18221C; --row-selected: #26362D;
+  --ink: #E6EDE8; --ink-muted: #A9B8AF; --rule: #3A4B41; --rule-strong: #C9D6CD; --field-edge: #82958A;
+  --average: #5DBDBB; --bad: #F2976F; --bad-hatch: rgba(242, 151, 111, .42);
+  --band: #223029; --band-ink: #E6EDE8; --band-muted: #A9B8AF; --band-average: #7CD0CF; --band-bad: #FFAB8A;
+  --focus: #7CD0CF; --scrim: rgba(0, 0, 0, .65);
+}
+/* Lines. Declared on every themed root so they pick up that theme's colours. */
+:root, [data-theme] {
+  --hair: 1px solid var(--rule);
+  --strong: 1.5px solid var(--rule-strong);
+  --total: 4px double var(--rule-strong); /* the accountant's double rule: a finished total */
+}
+:root {
+  /* Type. One family, Archivo; hierarchy comes from width, weight and size. */
+  --font: 'Archivo Variable', Archivo, Arial, sans-serif;
+  --size-answer: clamp(68px, 21.5vw, 84px); /* the one big figure */
+  --size-section: 22px;
+  --size-lead: 20px;
+  --size-readout: 23px;
+  --size-figure: 18px;  /* numbers in tables */
+  --size-body: 16px;    /* minimum for anything read as text */
+  --size-axis: 14px;    /* axis ticks and row flags only */
+  --width-figure: 80%;  /* font-stretch for large numerals */
+  --width-tight: 88%;
+  --line-body: 1.38;
+  /* Space, on a 4px step */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --gutter: 16px;
+  --row: 46px;          /* one coupon row, also the smallest touch target used (min 44px) */
+  --target: 48px;
+  /* Motion */
+  --tick: 160ms; --move: 220ms; --ease: cubic-bezier(.2, .7, .2, 1);
+}
+@media (min-width: 760px) { :root { --size-answer: 80px; --gutter: 32px; --size-section: 23px; } }
+@media (min-width: 1000px) { :root { --size-answer: 104px; } }
